@@ -8,7 +8,12 @@ import os
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 # Load Dataset V2 (Extended)
 DATA_FILE = os.path.join(BASE_DIR, "data", "yarn_dataset_extended.csv")
-MODEL_FILE = os.path.join(BASE_DIR, "models", "rf_yarn_model_v2.pkl")
+MODEL_DIR = os.path.join(BASE_DIR, "models_rf")
+MODEL_FILE = os.path.join(BASE_DIR, "models_rf", "rf_yarn_model_v2.pkl")
+
+# Buat folder models_et jika belum ada
+if not os.path.exists(MODEL_DIR):
+    os.makedirs(MODEL_DIR)
 
 def train():
     if not os.path.exists(DATA_FILE):
@@ -32,8 +37,9 @@ def train():
     print(f"Akurasi Model V2: {acc*100:.2f}%")
     print(classification_report(y_test, rf.predict(X_test)))
 
+    # Simpan model
+    print(f"\n💾 Menyimpan model ke: {MODEL_FILE}")
     joblib.dump(rf, MODEL_FILE)
-    print(f"Model disimpan ke: {MODEL_FILE}")
 
 if __name__ == "__main__":
     train()

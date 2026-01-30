@@ -4,4 +4,5 @@ __pycache__/
 *.pyc
 .env
 data/snapshots/
-models/
+models_et/
+models_rf/

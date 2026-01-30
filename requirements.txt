@@ -5,6 +5,7 @@ matplotlib
 scikit-learn
 opencv-python-headless
 joblib
+xgboost
 
 # --- Web & Interface ---
 streamlit
