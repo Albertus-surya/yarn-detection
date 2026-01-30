@@ -6,3 +6,4 @@ __pycache__/
 data/snapshots/
 models_et/
 models_rf/
+*.pkl
