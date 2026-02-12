@@ -2,7 +2,7 @@
 setlocal
 
 REM === PINDAH KE FOLDER PROJECT ===
-cd /d "%~dp0"
+cd /d "C:\Users\ASUS\OneDrive\Desktop\deteksi_benang\yarn-detection"
 
 echo ===========================================
 echo    SETUP ^& RUN DATA COLLECTOR V2
