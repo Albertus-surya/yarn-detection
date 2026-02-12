@@ -77,19 +77,6 @@ def preprocess_image(img):
     
     return img_float.astype(np.uint8)
 
-def extract_features_from_image(img):
-    img_processed = preprocess_image(img)
-    lab_img = cv2.cvtColor(img_processed, cv2.COLOR_BGR2Lab)
-    mean, std_dev = cv2.meanStdDev(lab_img)
-    
-    L, a, b = mean[0][0], mean[1][0], mean[2][0]
-    sL, sa, sb = std_dev[0][0], std_dev[1][0], std_dev[2][0]
-    
-    return {
-        "L": L, "a": a, "b": b,
-        "std_L": sL, "std_a": sa, "std_b": sb
-    }, img_processed
-
 # --- VIDEO PROCESSOR ---
 class DataCollectorProcessor(VideoProcessorBase):
     def __init__(self):
@@ -176,114 +163,64 @@ tab_record, tab_manage = st.tabs(["📸 Perekaman Data", "🗂️ Manajemen Data
 # TAB 1 — PEREKAMAN
 # ============================================================
 with tab_record:
-    # --- PILIH SUMBER ---
-    input_source = st.radio("Sumber Data:", ["Kamera Langsung 📹", "Upload File Gambar 📂"], horizontal=True)
-    st.divider()
-
     col_view, col_ctrl = st.columns([2, 1])
 
-    # === MODE KAMERA ===
-    if input_source == "Kamera Langsung 📹":
-        with col_view:
-            st.markdown("##### Viewfinder")
-            ctx = webrtc_streamer(
-                key="collector-v2", 
-                mode=WebRtcMode.SENDRECV,
-                rtc_configuration=RTCConfiguration({"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]}),
-                video_processor_factory=DataCollectorProcessor,
-                media_stream_constraints={"video": True, "audio": False}, 
-                async_processing=True
-            )
-        
-        with col_ctrl:
-            st.markdown("##### Kontrol Rekam")
-            with st.container(border=True):
-                label_input = st.text_input("🏷️ Label Benang", placeholder="Contoh: Merah_A", key="lbl_cam")
-                # Limit statis 150
-                data_limit = 110
-                st.caption(f"🎯 Target Limit: **{data_limit}** data (Otomatis Stop)")
-                st.divider()
+    with col_view:
+        st.markdown("##### Viewfinder")
+        ctx = webrtc_streamer(
+            key="collector-v2", 
+            mode=WebRtcMode.SENDRECV,
+            rtc_configuration=RTCConfiguration({"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]}),
+            video_processor_factory=DataCollectorProcessor,
+            media_stream_constraints={"video": True, "audio": False}, 
+            async_processing=True
+        )
+    
+    with col_ctrl:
+        st.markdown("##### Kontrol Rekam")
+        with st.container(border=True):
+            label_input = st.text_input("🏷️ Label Benang", placeholder="Contoh: Merah_A", key="lbl_cam")
+            data_limit = 110 # STATIS
+            st.caption(f"🎯 Target Limit: **{data_limit}** data (Otomatis Stop)")
+            st.divider()
 
-                if ctx.video_processor:
-                    if st.session_state.rec and ctx.video_processor.limit_reached:
+            if ctx.video_processor:
+                # AUTO-STOP CHECK
+                if st.session_state.rec and ctx.video_processor.limit_reached:
+                    st.session_state.rec = False
+                    data, _ = ctx.video_processor.get_data()
+                    if data:
+                        st.session_state.pending_data.extend(data)
+                    st.rerun()
+
+                # TOMBOL & STATUS
+                if not st.session_state.rec:
+                    if st.button("▶️ Mulai Rekam", type="primary", use_container_width=True):
+                        if label_input:
+                            st.session_state.rec = True
+                            ctx.video_processor.set_recording(True, label_input, limit=data_limit)
+                            st.rerun()
+                        else:
+                            st.warning("⚠️ Masukkan label dulu!")
+                else:
+                    st.info(f"🔴 Merekam... ({data_limit} data)")
+                    if st.button("⏹️ Stop Rekam", type="secondary", use_container_width=True):
                         st.session_state.rec = False
+                        ctx.video_processor.set_recording(False, "")
                         data, _ = ctx.video_processor.get_data()
                         if data:
                             st.session_state.pending_data.extend(data)
                         st.rerun()
-
-                    if not st.session_state.rec:
-                        if st.button("▶️ Mulai Rekam", type="primary", use_container_width=True):
-                            if label_input:
-                                st.session_state.rec = True
-                                ctx.video_processor.set_recording(True, label_input, limit=data_limit)
-                                st.rerun()
-                            else:
-                                st.warning("⚠️ Masukkan label dulu!")
-                    else:
-                        st.info(f"🔴 Merekam... ({data_limit} data)")
-                        if st.button("⏹️ Stop Rekam", type="secondary", use_container_width=True):
-                            st.session_state.rec = False
-                            ctx.video_processor.set_recording(False, "")
-                            data, _ = ctx.video_processor.get_data()
-                            if data:
-                                st.session_state.pending_data.extend(data)
-                            st.rerun()
-
-    # === MODE UPLOAD FILE ===
-    else:
-        with col_view:
-            st.markdown("##### Upload Gambar")
-            uploaded_file = st.file_uploader("Pilih gambar (JPG/PNG)", type=["jpg", "jpeg", "png"])
-            
-            if uploaded_file:
-                # Baca file sebagai opencv image
-                file_bytes = np.asarray(bytearray(uploaded_file.read()), dtype=np.uint8)
-                img = cv2.imdecode(file_bytes, 1)
-                
-                # Ekstrak Fitur
-                feats, img_processed = extract_features_from_image(img)
-                
-                # Tampilkan
-                st.image(cv2.cvtColor(img, cv2.COLOR_BGR2RGB), caption="Gambar Asli", width=300)
-                st.caption("✅ Fitur berhasil diekstrak dari gambar ini.")
         
-        with col_ctrl:
-            st.markdown("##### Hasil Ekstraksi")
-            if uploaded_file and 'feats' in locals():
-                with st.container(border=True):
-                    # Hanya info singkat
-                    st.success("Fitur L,a,b berhasil diambil.")
-                    
-                    st.divider()
-                    label_upload = st.text_input("🏷️ Label Benang", placeholder="Ketik Label...", key="lbl_upl")
-                    
-                    if st.button("➕ Tambahkan ke Staging", type="primary", use_container_width=True):
-                        if label_upload:
-                            new_entry = feats.copy()
-                            new_entry["Label"] = label_upload
-                            new_entry["timestamp"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-                            
-                            st.session_state.pending_data.append(new_entry)
-                            st.success("✅ Masuk ke tabel staging!")
-                            time.sleep(1)
-                            st.rerun()
-                        else:
-                            st.warning("⚠️ Masukkan label dulu!")
-            else:
-                st.info("Upload gambar di sebelah kiri.")
-
-    # --- Sesi Info ---
-    if input_source == "Kamera Langsung 📹" or uploaded_file:
-        with col_ctrl:
-             with st.container(border=True):
-                st.markdown("##### 📊 Sesi Hari Ini")
-                c1, c2 = st.columns(2)
-                c1.metric("Tersimpan", st.session_state.saved_today)
-                c2.metric("Menunggu", len(st.session_state.pending_data))
+        # INFO HARI INI
+        with st.container(border=True):
+            st.markdown("##### 📊 Sesi Hari Ini")
+            c1, c2 = st.columns(2)
+            c1.metric("Tersimpan (Baris)", st.session_state.saved_today)
+            c2.metric("Menunggu", len(st.session_state.pending_data))
 
     # =========================================================
-    # STAGING TABLE
+    # STAGING — RINGKASAN DATA BARU
     # =========================================================
     st.markdown("---")
     
@@ -292,38 +229,37 @@ with tab_record:
     if pending_count > 0:
         st.subheader(f"📋 Data Baru — Menunggu Disimpan ({pending_count} baris)")
         
+        # Buat Ringkasan Saja (Group by Label)
         pending_df = pd.DataFrame(st.session_state.pending_data)
-        pending_df = pending_df.reindex(columns=COLUMNS)
+        summary_pending = pending_df.groupby("Label").size().reset_index(name="Jumlah Data")
         
-        # Sembunyikan kolom fitur di staging juga
-        edited_pending = st.data_editor(
-            pending_df,
+        st.dataframe(
+            summary_pending,
             column_config={
-                "timestamp": None, # Hilangkan timestamp di staging juga sesuai request
-                "Label": st.column_config.TextColumn("Label", required=True),
-                # Sembunyikan kolom teknis
-                "L": None, "a": None, "b": None, 
-                "std_L": None, "std_a": None, "std_b": None
+                "Label": st.column_config.TextColumn("Label Benang"),
+                "Jumlah Data": st.column_config.NumberColumn("Jumlah Sampel", format="%d")
             },
             hide_index=True,
-            use_container_width=True,
-            num_rows="dynamic",
-            key="pending_editor"
+            use_container_width=True
         )
         
+        # Tombol Aksi
         col_save, col_discard = st.columns(2)
         with col_save:
             if st.button("💾 Simpan ke Dataset", type="primary", use_container_width=True):
-                save_count = append_new_data(edited_pending.to_dict("records"))
+                save_count = append_new_data(st.session_state.pending_data)
                 st.session_state.saved_today += save_count
-                st.session_state.pending_data = []
-                st.success(f"✅ {save_count} data disimpan ke CSV!")
+                st.session_state.pending_data = [] # Reset pending
+                st.success(f"✅ {save_count} data berhasil disimpan!")
+                time.sleep(1)
                 st.rerun()
         
         with col_discard:
             if st.button("🗑️ Buang Semua", type="secondary", use_container_width=True):
                 st.session_state.pending_data = []
                 st.rerun()
+    else:
+        st.info("Belum ada data baru. Silakan rekam via kamera di atas.")
 
 # ============================================================
 # TAB 2 — MANAJEMEN DATABASE
@@ -351,11 +287,11 @@ with tab_manage:
         st.stop()
     
     # -------------------------------------------------------------
-    # TABEL KATALOG LABEL (Tanpa Rincian Per Baris)
+    # TABEL KATALOG LABEL (Ringkasan)
     # -------------------------------------------------------------
     st.subheader("📚 Katalog Label")
     
-    # Kelompokkan per Label
+    # Katalog Labels
     catalog = df.groupby("Label").size().reset_index(name="Jumlah Data")
     
     # FILTER SELECTBOX
@@ -367,10 +303,8 @@ with tab_manage:
     else:
         catalog_view = catalog
     
-    # Tampilkan Tabel
     st.dataframe(
         catalog_view,
-        width=None, # Biarkan auto-width
         column_config={
             "Label": st.column_config.TextColumn("Label Benang"),
             "Jumlah Data": st.column_config.NumberColumn("Jumlah Sampel", format="%d")
@@ -385,25 +319,26 @@ with tab_manage:
     st.markdown("---")
     st.subheader("🗑️ Hapus Data")
     
-    label_del_options = sorted(catalog["Label"].astype(str).tolist())
+    del_options = sorted(catalog["Label"].astype(str).tolist())
     
-    if label_del_options:
+    if del_options:
         cols_del1, cols_del2 = st.columns([1, 2])
         with cols_del1:
-            label_to_del = st.selectbox("Pilih label yang mau dihapus:", label_del_options, key="del_select")
+            label_to_del = st.selectbox("Pilih label yang mau dihapus:", del_options, key="del_select")
         
         with cols_del2:
-            # Ambil jumlah data dari dataframe catalog tadi
             count_label = catalog[catalog["Label"].astype(str) == label_to_del]["Jumlah Data"].values[0]
-            st.write("") # Spacer
+            st.write("") # spacer
             st.write("") 
             if st.button(f"🗑️ Hapus '{label_to_del}' ({count_label} data)", type="primary"):
                  st.session_state.confirm_del_label = label_to_del
         
+        # Konfirmasi
         if st.session_state.confirm_del_label == label_to_del:
             st.warning(f"⚠️ Yakin hapus label '{label_to_del}'? Data tidak bisa kembali (Permanen).")
             c1, c2 = st.columns(2)
             with c1:
+                # Hapus logic
                 if st.button("✅ Ya, Hapus", key="confirm_del_yes"):
                     df = df[df["Label"].astype(str) != label_to_del].reset_index(drop=True)
                     save_dataset(df)
@@ -415,4 +350,4 @@ with tab_manage:
                     st.session_state.confirm_del_label = None
                     st.rerun()
     else:
-        st.info("Tidak ada label untuk dihapus.")
+        st.info("Tidak ada label utk dihapus.")
